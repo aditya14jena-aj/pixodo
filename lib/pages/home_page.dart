@@ -12,101 +12,130 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-
-  //reference hive box
-  // final _mybox = Hive.openBox('mybox');
   final _mybox = Hive.box("mybox");
   ToDoDataBase db = ToDoDataBase();
+  final _controller = TextEditingController();
+  
+  int? _editingIndex; 
+  bool _dialogCompletionStatus = false; // Tracks checkbox state ONLY in Edit mode
 
   @override
   void initState() {
-
-    //If this is the first time ever oopeing of app,then create Data!!
-    if (_mybox.get("TODOLIST") == null){
+    if (_mybox.get("TODOLIST") == null) {
       db.createInitialData();
-    }
-    else{
-      //there already data exists
+    } else {
       db.loadData();
     }
-
     super.initState();
   }
 
-  //text controller
-  final _controller = TextEditingController();
-  
-  // List db.toDoList = [
-  //   ["EAT",true],
-  //   ["CODE",false],
-  //   ["REPEAT",true],
-  // ];
-
-  //Checkbox are changes??
-  void CheckBoxChanged(bool? value,int index){
+  void checkBoxChanged(bool? value, int index) {
     setState(() {
       db.toDoList[index][1] = !db.toDoList[index][1];
     });
     db.updateDataBase();
   }
 
-  //save new task
-  void saveNewTask(){
+  // --- 1. CREATE NEW TASK (FAB) ---
+  // Simple dialog, NO completion option. Defaults to false.
+  void createNewTask() {
+    _controller.clear();
+    _editingIndex = null;
+    
+    showDialog(
+      context: context, 
+      builder: (context) => DialogBox(
+        controller: _controller,
+        onSave: _saveNewTask,
+        onCancel: () => Navigator.pop(context),
+        isEditing: false, // Flag: FALSE -> Hides completion checkbox
+      ),
+    );
+  }
+
+  void _saveNewTask() {
+    if (_controller.text.trim().isEmpty) return; // Validation
+    
     setState(() {
-      db.toDoList.add([_controller.text , false]);
+      db.toDoList.add([_controller.text.trim(), false]); // Always false for new
       _controller.clear();
     });
-    Navigator.of(context).pop();
+    Navigator.pop(context);
     db.updateDataBase();
   }
 
-//create a function to create a new task
-void createNewTask(){
-  showDialog(context: context, builder: (context){
-    return DialogBox(
-      controller: _controller,
-      onSave: saveNewTask,
-      onCancel: ()=> Navigator.of(context).pop(),
-    );
-  },
-  );
-}
+  // --- 2. EDIT EXISTING TASK (SLIDABLE) ---
+  // Dialog WITH completion option.
+  void editTask(int index) {
+    _editingIndex = index;
+    _controller.text = db.toDoList[index][0];
+    _dialogCompletionStatus = db.toDoList[index][1]; // Sync current status
 
-//delete Task
-void deleteTask(int index){
-  setState(() {
-    db.toDoList.removeAt(index);
-  });
-  db.updateDataBase();
-}
+    showDialog(
+      context: context, 
+      builder: (context) => DialogBox(
+        controller: _controller,
+        onSave: _saveEditedTask,
+        onCancel: () {
+          _editingIndex = null;
+          Navigator.pop(context);
+        },
+        isEditing: true, // Flag: TRUE -> Shows completion checkbox
+        initialCompleted: _dialogCompletionStatus,
+        onCompletionChanged: (val) => _dialogCompletionStatus = val,
+      ),
+    );
+  }
+
+  void _saveEditedTask() {
+    if (_controller.text.trim().isEmpty) return;
+
+    setState(() {
+      db.toDoList[_editingIndex!][0] = _controller.text.trim();
+      db.toDoList[_editingIndex!][1] = _dialogCompletionStatus; // Save toggled status
+      _controller.clear();
+      _editingIndex = null;
+    });
+    Navigator.pop(context);
+    db.updateDataBase();
+  }
+
+  void deleteTask(int index) {
+    setState(() {
+      db.toDoList.removeAt(index);
+    });
+    db.updateDataBase();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.yellow[200],
+      backgroundColor: Colors.yellow.shade100,
       appBar: AppBar(
-        title: Text('TO DO',
-        style: TextStyle(
-          fontSize: 32.0,          // Change font size
-          fontWeight: FontWeight.bold,
-        ),),
+        title: const Text(
+          'TO DO',
+          style: TextStyle(fontSize: 32.0, fontWeight: FontWeight.bold, color: Colors.black87),
+        ),
         elevation: 0,
         centerTitle: true,
+        backgroundColor: Colors.yellow.shade100,
+        foregroundColor: Colors.black87,
       ),
-      
       floatingActionButton: FloatingActionButton(
         onPressed: createNewTask,
-         child: Icon((Icons.add)),
-        ),
-
+        backgroundColor: Colors.teal.shade400, // Match Edit button aesthetic
+        foregroundColor: Colors.white,
+        child: const Icon(Icons.add_rounded),
+      ),
       body: ListView.builder(
         itemCount: db.toDoList.length,
         itemBuilder: (context, index) {
           return ToDoTile(
-            taskName: db.toDoList[index][0], 
-            taskcompleted: db.toDoList[index][1], 
-            onChanged: (value) => CheckBoxChanged(value,index),
-            deleteFunction : (context) => deleteTask(index),
+            taskName: db.toDoList[index][0],
+            taskcompleted: db.toDoList[index][1],
+            onChanged: (value) => checkBoxChanged(value, index),
+            deleteFunction: (ctx) => deleteTask(index),
+            editFunction: (ctx) => editTask(index), // Pass index specific callback
           );
         },
       ),
