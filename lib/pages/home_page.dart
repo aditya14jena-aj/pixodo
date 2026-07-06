@@ -1,143 +1,146 @@
 import 'package:flutter/material.dart';
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:todoapp/data/database.dart';
-import 'package:todoapp/util/dialog_box.dart';
-import 'package:todoapp/util/todo_tile.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
+import '../providers/todo_provider.dart';
+import '../data/todo_model.dart';
+import '../util/todo_tile.dart';
+import '../util/dialog_box.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
-
-  @override
-  State<HomePage> createState() => _HomePageState();
+  @override State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  final _mybox = Hive.box("mybox");
-  ToDoDataBase db = ToDoDataBase();
-  final _controller = TextEditingController();
-  
-  int? _editingIndex; 
-  bool _dialogCompletionStatus = false; // Tracks checkbox state ONLY in Edit mode
-
   @override
   void initState() {
-    if (_mybox.get("TODOLIST") == null) {
-      db.createInitialData();
-    } else {
-      db.loadData();
-    }
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => context.read<TodoProvider>().init());
   }
 
-  void checkBoxChanged(bool? value, int index) {
-    setState(() {
-      db.toDoList[index][1] = !db.toDoList[index][1];
-    });
-    db.updateDataBase();
-  }
-
-  // --- 1. CREATE NEW TASK (FAB) ---
-  // Simple dialog, NO completion option. Defaults to false.
-  void createNewTask() {
-    _controller.clear();
-    _editingIndex = null;
-    
+  void _openDialog({Todo? todo}) {
+    HapticFeedback.lightImpact();
     showDialog(
-      context: context, 
-      builder: (context) => DialogBox(
-        controller: _controller,
-        onSave: _saveNewTask,
-        onCancel: () => Navigator.pop(context),
-        isEditing: false, // Flag: FALSE -> Hides completion checkbox
-      ),
-    );
-  }
-
-  void _saveNewTask() {
-    if (_controller.text.trim().isEmpty) return; // Validation
-    
-    setState(() {
-      db.toDoList.add([_controller.text.trim(), false]); // Always false for new
-      _controller.clear();
-    });
-    Navigator.pop(context);
-    db.updateDataBase();
-  }
-
-  // --- 2. EDIT EXISTING TASK (SLIDABLE) ---
-  // Dialog WITH completion option.
-  void editTask(int index) {
-    _editingIndex = index;
-    _controller.text = db.toDoList[index][0];
-    _dialogCompletionStatus = db.toDoList[index][1]; // Sync current status
-
-    showDialog(
-      context: context, 
-      builder: (context) => DialogBox(
-        controller: _controller,
-        onSave: _saveEditedTask,
-        onCancel: () {
-          _editingIndex = null;
-          Navigator.pop(context);
+      context: context,
+      builder: (_) => DialogBox(
+        todo: todo,
+        onSave: (title, {int? dueDate, int category = 0, bool isCompleted = false}) {
+          final p = context.read<TodoProvider>();
+          if (todo == null) {
+            return p.add(title, dueDate: dueDate, category: category, isCompleted: isCompleted);
+          } else {
+            todo.title = title; 
+            todo.dueDate = dueDate; 
+            todo.categoryIndex = category;
+            todo.isCompleted = isCompleted;
+            return p.update(todo);
+          }
         },
-        isEditing: true, // Flag: TRUE -> Shows completion checkbox
-        initialCompleted: _dialogCompletionStatus,
-        onCompletionChanged: (val) => _dialogCompletionStatus = val,
+        onCancel: () => Navigator.pop(context),
       ),
     );
   }
 
-  void _saveEditedTask() {
-    if (_controller.text.trim().isEmpty) return;
-
-    setState(() {
-      db.toDoList[_editingIndex!][0] = _controller.text.trim();
-      db.toDoList[_editingIndex!][1] = _dialogCompletionStatus; // Save toggled status
-      _controller.clear();
-      _editingIndex = null;
-    });
-    Navigator.pop(context);
-    db.updateDataBase();
+  void _confirmDelete(Todo todo) {
+    HapticFeedback.mediumImpact();
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: Colors.yellow[300],
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text('Delete?', style: GoogleFonts.pixelifySans(fontWeight: FontWeight.bold)),
+      content: Text('"${todo.title}"', style: GoogleFonts.pixelifySans()),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text('CANCEL', style: GoogleFonts.pixelifySans(color: Colors.grey[700]))),
+        ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))), onPressed: () { context.read<TodoProvider>().delete(todo); Navigator.pop(ctx); }, child: Text('DELETE', style: GoogleFonts.pixelifySans())),
+      ],
+    ));
   }
 
-  void deleteTask(int index) {
-    setState(() {
-      db.toDoList.removeAt(index);
-    });
-    db.updateDataBase();
+  // FILTER: Long Press AppBar Title
+  void _showFilterSheet() {
+    HapticFeedback.selectionClick();
+    final provider = context.read<TodoProvider>();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.yellow[200],
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => SafeArea(child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 40, height: 4, margin: const EdgeInsets.symmetric(vertical: 12), decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(2))),
+          Text('Filter', style: GoogleFonts.pixelifySans(fontSize: 20, fontWeight: FontWeight.bold)),
+          ...['All', 'Active', 'Completed'].map((f) => ListTile(
+            title: Text(f, style: GoogleFonts.pixelifySans(fontSize: 18, color: provider.filter == f ? Colors.teal : Colors.black87)),
+            trailing: provider.filter == f ? const Icon(Icons.check, color: Colors.teal, size: 20) : null,
+            onTap: () { provider.setFilter(f); Navigator.pop(context); },
+          )),
+        ],
+      )),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.yellow.shade100,
+      backgroundColor: Colors.yellow[200],
       appBar: AppBar(
-        title: const Text(
-          'TO DO',
-          style: TextStyle(fontSize: 32.0, fontWeight: FontWeight.bold, color: Colors.black87),
+        title: GestureDetector(
+          onLongPress: _showFilterSheet, // HIDDEN FEATURE: Filter
+          child: Text('TO DO', style: GoogleFonts.pixelifySans(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.black87)),
         ),
         elevation: 0,
         centerTitle: true,
-        backgroundColor: Colors.yellow.shade100,
+        backgroundColor: Colors.yellow[200],
         foregroundColor: Colors.black87,
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: createNewTask,
-        backgroundColor: Colors.teal.shade400, // Match Edit button aesthetic
-        foregroundColor: Colors.white,
-        child: const Icon(Icons.add_rounded),
-      ),
-      body: ListView.builder(
-        itemCount: db.toDoList.length,
-        itemBuilder: (context, index) {
-          return ToDoTile(
-            taskName: db.toDoList[index][0],
-            taskcompleted: db.toDoList[index][1],
-            onChanged: (value) => checkBoxChanged(value, index),
-            deleteFunction: (ctx) => deleteTask(index),
-            editFunction: (ctx) => editTask(index), // Pass index specific callback
+      body: Consumer<TodoProvider>(
+        builder: (ctx, provider, _) {
+          final todos = provider.todos;
+          
+          return Stack(
+            children: [
+              // REORDERABLE LIST: Long Press to Drag (Mobile) / Handle (Web)
+              ReorderableListView.builder(
+                padding: const EdgeInsets.only(top: 8, bottom: 100),
+                itemCount: todos.length,
+                onReorder: provider.reorder,
+                // Visual feedback while dragging
+                proxyDecorator: (child, index, animation) => Material(
+                  elevation: 8, 
+                  color: Colors.yellow[300], 
+                  borderRadius: BorderRadius.circular(10), 
+                  child: child
+                ),
+                itemBuilder: (ctx, index) {
+                  final todo = todos[index];
+                  return ToDoTile(
+                    key: ValueKey(todo.id), // CRITICAL for ReorderableListView
+                    todo: todo,
+                    onToggle: () => provider.toggleComplete(todo),
+                    onEdit: () => _openDialog(todo: todo),
+                    onDelete: () => _confirmDelete(todo),
+                  );
+                },
+              ),
+              // EMPTY STATE
+              if (todos.isEmpty)
+                Center(
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text('📝', style: TextStyle(fontSize: 80)),
+                    const SizedBox(height: 16),
+                    Text('No tasks yet.\nTap + to start.', textAlign: TextAlign.center, style: GoogleFonts.pixelifySans(fontSize: 20, color: Colors.grey[700], height: 1.5)),
+                  ]),
+                ),
+            ],
           );
         },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _openDialog(),
+        backgroundColor: const Color.fromARGB(255, 255, 247, 14),
+        foregroundColor: const Color.fromARGB(255, 0, 0, 0),
+        elevation: 4,
+        child: const Icon(Icons.add, size: 28),
       ),
     );
   }

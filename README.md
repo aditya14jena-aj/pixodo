@@ -1,6 +1,6 @@
 # ✅ TodoApp — Clean, Local, Pixel-Perfect
 
-A **minimalist, offline-first** task manager built with Flutter.  
+A **minimalist, offline-first** task manager built with Flutter , built from scratch manually.  
 Designed for **speed, tactile feel, and a distinct retro-modern aesthetic** (Pixelify Sans + Yellow/Black/White).
 
 > **No accounts. No cloud. No ads. Just your tasks.**
